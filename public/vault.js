@@ -38,3 +38,13 @@ export async function unseal(vault, key) {
   if (value.version !== 1 || !Array.isArray(value.products) || !value.days || typeof value.days !== 'object') throw new Error('기록 형식이 올바르지 않아요.');
   return value;
 }
+
+export function devicePassword() {
+  const name = 'day-mart-device-key-v1';
+  let value = localStorage.getItem(name);
+  if (!value) {
+    value = toBase64(crypto.getRandomValues(new Uint8Array(32)));
+    localStorage.setItem(name, value);
+  }
+  return value;
+}

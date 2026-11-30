@@ -1,5 +1,5 @@
 import {icons, types, newStore, dayKey, getDay, entries, total, gold, available, monthly} from './model.js';
-import {storedVault, persistVault, newSalt, parseVault, derive, seal, unseal} from './vault.js';
+import {storedVault, persistVault, newSalt, parseVault, derive, seal, unseal, devicePassword} from './vault.js';
 
 const root = document.querySelector('#root');
 const header = document.querySelector('#header-actions');
@@ -34,27 +34,32 @@ function showEntry() {
     ${button('unlock', storedVault() ? '오늘의 마트 입장' : '나의 마트 열기', '', 'button primary')}</div><div class="entrance-art" aria-hidden="true"><div class="bag"><div class="bag-items"><span><img src="/produce-1.jpg" alt=""></span><span><img src="/produce-2.jpg" alt=""></span><span><img src="/produce-0.jpg" alt=""></span></div></div></div>
   </section>`;
 }
-function unlockDialog() {
-  modal('마트 입장', `<form data-form="unlock"><label>입장 비밀번호<input name="password" type="password" autocomplete="current-password" minlength="20" maxlength="512" required autofocus></label>
-    <label>기록 암호<input name="vaultPassword" type="password" autocomplete="off" minlength="12" maxlength="512" required></label><p class="muted">기록 암호는 12자 이상이에요. 처음에는 새로 정하고, 이후에는 같은 암호로 기록을 열어요.</p><p class="form-error" role="alert"></p><button class="button primary">입장하기</button></form>`);
-}
-async function unlock(form) {
-  const data = new FormData(form);
-  const password = data.get('password');
-  const response = await fetch('/api/access', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password})});
-  if (!response.ok) throw new Error(response.status === 503 ? '서버에 마트 비밀번호 설정이 필요해요.' : '비밀번호를 확인해 주세요.');
+async function enter(password) {
   raw = storedVault();
   const vault = raw ? parseVault(raw) : null;
   salt = vault?.salt ?? newSalt();
-  key = await derive(data.get('vaultPassword'), salt);
+  key = await derive(password || devicePassword(), salt);
   try { store = vault ? await unseal(vault, key) : newStore(); }
-  catch { key = null; throw new Error('이 브라우저 기록을 열 수 없어요. 기록을 저장할 때 사용한 비밀번호가 필요해요.'); }
+  catch {
+    key = null;
+    if (password) throw new Error('기록 암호를 확인해 주세요.');
+    modal('이 브라우저의 기존 기록 열기', `<form data-form="unlock"><label>기존 기록 암호<input name="vaultPassword" type="password" required autofocus></label><p class="form-error" role="alert"></p><button class="button primary">기록 열기</button></form>`);
+    return;
+  }
+  if (password) {
+    const deviceKey = await derive(devicePassword(), salt);
+    const updated = await seal(store, deviceKey, salt);
+    persistVault(updated, raw);
+    raw = updated;
+    key = deviceKey;
+  }
   view = 'market';
   receiptDate = dayKey();
   month = receiptDate.slice(0,7);
-  dialog.close();
+  if (dialog.open) dialog.close();
   render();
 }
+
 async function change(update) {
   const next = structuredClone(store);
   update(next);
@@ -172,8 +177,8 @@ function monthlyPage() {
 }
 function settings() {
   return heading('MARKET SETTINGS','설정') + `<div class="paper"><h2>기록 보존</h2>
-    <p>기록은 현재 브라우저와 이 주소에 저장돼요. 주소나 브라우저를 바꾸기 전에 암호화 백업을 내려받으세요.</p>
-    <div class="form-actions">${button('export','암호화 백업 내려받기','','button primary')}${button('import','백업에서 복원')}</div></div>`;
+    <p>기록은 현재 브라우저와 이 주소에 저장돼요. 주소나 브라우저를 바꾸기 전에 백업을 내려받으세요.</p>
+    <div class="form-actions">${button('export','백업 내려받기','','button primary')}${button('import','백업에서 복원')}</div></div>`;
 }
 function productDialog(product = {}) {
   const today = renderedDay;
@@ -217,7 +222,7 @@ function tomorrow() {
 }
 const actions = {
   close: () => dialog.close(),
-  unlock: unlockDialog,
+  unlock: () => enter(),
   lock,
   navigate: ({id}) => { view = id; render(); },
   checkout: () => { receiptDate = renderedDay; view = 'daily'; render(); },
@@ -252,17 +257,17 @@ const actions = {
   print: () => window.print(),
   export: () => {
     if (!raw) return notify('먼저 상품이나 저널을 저장해 주세요.');
-    const url = URL.createObjectURL(new Blob([raw],{type:'application/json'}));
+    const url = URL.createObjectURL(new Blob([JSON.stringify(store)],{type:'application/json'}));
     const link = document.createElement('a');
     link.href = url;
     link.download = `DAY-MART-${dayKey()}.daymart.json`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   },
-  import: () => modal('암호화 백업 복원',`<form data-form="import">
+  import: () => modal('백업 복원',`<form data-form="import">
     <p>백업으로 현재 기록을 교체해요. 필요한 기존 기록은 먼저 내려받으세요.</p>
     <label>백업 파일<input type="file" name="file" accept=".json,application/json" required></label>
-    <label>백업 당시 기록 암호<input type="password" name="password" required></label>
+    <label>이전 암호화 백업의 기록 암호 (해당하는 경우)<input type="password" name="password"></label>
     <label class="check"><input type="checkbox" required> 현재 기록을 교체합니다.</label>
     <button class="button primary">복원하기</button></form>`)
 };
@@ -296,7 +301,7 @@ document.addEventListener('submit', async event => {
   busy = true;
   try {
     switch (form.dataset.form) {
-      case 'unlock': await unlock(form); break;
+      case 'unlock': await enter(data.get('vaultPassword')); break;
       case 'product': {
         const id = form.dataset.id || crypto.randomUUID();
         const type = value('type');
@@ -337,8 +342,13 @@ document.addEventListener('submit', async event => {
         if (!file.size || file.size > 8000000) throw new Error('백업 파일 크기를 확인해 주세요.');
         let imported;
         try {
-          const vault = parseVault(await file.text());
-          imported = await unseal(vault, await derive(data.get('password'),vault.salt));
+          const content = await file.text();
+          const parsed = JSON.parse(content);
+          if (Array.isArray(parsed.products) && parsed.version === 1 && parsed.days && typeof parsed.days === 'object') imported = parsed;
+          else {
+            const vault = parseVault(content);
+            imported = await unseal(vault, await derive(data.get('password'),vault.salt));
+          }
         } catch { throw new Error('백업 파일과 당시 기록 암호를 확인해 주세요.'); }
         await change(next => Object.assign(next,imported));
         notify('백업을 복원했어요.');

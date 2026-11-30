@@ -1,0 +1,5 @@
+.env*
+.vercel/
+node_modules/
+*.daymart.json
+.DS_Store

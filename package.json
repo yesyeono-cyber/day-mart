@@ -1,0 +1,1 @@
+{"name":"day-mart","version":"1.0.0","private":true,"type":"module","scripts":{"dev":"node scripts/dev.mjs","test":"node --test scripts/*.test.mjs","build":"node scripts/build.mjs"},"engines":{"node":">=22"}}

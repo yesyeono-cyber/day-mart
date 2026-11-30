@@ -8,6 +8,7 @@ const toast = document.querySelector('#toast');
 const weekdays = ['일','월','화','수','목','금','토'];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const dateLabel = date => new Intl.DateTimeFormat('en-US',{month:'short',day:'2-digit',weekday:'short',timeZone:'UTC'}).format(new Date(date + 'T12:00:00Z'));
+const shelfDate = new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'short',timeZone:'UTC'});
 const number = value => value.toLocaleString('ko-KR');
 const produce = icon => `/produce-${Math.max(0,icons.indexOf(icon))}.jpg`;
 let store, key, salt, raw, busy = false, toastTimer;
@@ -31,7 +32,7 @@ function showEntry() {
   root.innerHTML = `<section class="entrance">
     <div class="entrance-copy"><p class="eyebrow">${dateLabel(dayKey())}</p>
     <h1>Day Mart<span>.</span></h1><p>오늘을 담는 가게</p>
-    ${button('unlock', storedVault() ? '오늘의 마트 입장' : '나의 마트 열기', '', 'button primary')}</div><div class="entrance-art" aria-hidden="true"><div class="bag"><div class="bag-items"><span><img src="/produce-1.jpg" alt=""></span><span><img src="/produce-2.jpg" alt=""></span><span><img src="/produce-0.jpg" alt=""></span></div></div></div>
+    ${button('unlock', storedVault() ? '오늘의 마트 입장' : '나의 마트 열기', '', 'button primary')}</div><div class="entrance-art" aria-hidden="true"><div class="entrance-orbit"></div><span class="entrance-spark spark-one">✦</span><span class="entrance-spark spark-two">✧</span><div class="bag"><div class="bag-items"><span><img src="/produce-1.jpg" alt=""></span><span><img src="/produce-2.jpg" alt=""></span><span><img src="/produce-0.jpg" alt=""></span></div></div></div>
   </section>`;
 }
 async function enter(password) {
@@ -109,8 +110,8 @@ function market() {
   const shelf = products.filter(product => !front.includes(product));
   const rows = entries(day);
   return `<div class="market-grid"><div class="shelves">
-    <div class="market-title"><h1>진열대</h1><span>${dateLabel(today)}</span></div>
-    <div class="section-head"><h2>오늘의 앞줄</h2>${button('add-today','＋ 오늘 상품')}</div>
+    <div class="market-title"><h1>진열대</h1></div>
+    <div class="section-head today-head"><div><h2>오늘의 앞줄</h2><time datetime="${today}">${shelfDate.format(new Date(today + 'T12:00:00Z'))}</time></div>${button('add-today','＋ 오늘 상품')}</div>
     ${front.length ? `<div class="products">${front.map(p => productCard(p,day)).join('')}</div>` : '<p class="empty">오늘 할 일을 추가하거나 ☆로 앞줄에 올려요.</p>'}
     <div class="section-head"><h2>반복 진열 상품</h2>${button('add','＋ 상품 등록')}</div>
     ${shelf.length ? `<div class="products">${shelf.map(p => productCard(p,day)).join('')}</div>` : '<p class="empty">기르고 싶은 습관을 상품으로 등록해 보세요.</p>'}

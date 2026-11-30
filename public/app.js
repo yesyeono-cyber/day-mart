@@ -1,0 +1,360 @@
+import {icons, types, newStore, dayKey, getDay, entries, total, gold, available, monthly} from './model.js';
+import {storedVault, persistVault, newSalt, parseVault, derive, seal, unseal} from './vault.js';
+
+const root = document.querySelector('#root');
+const header = document.querySelector('#header-actions');
+const dialog = document.querySelector('#dialog');
+const toast = document.querySelector('#toast');
+const weekdays = ['일','월','화','수','목','금','토'];
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const dateLabel = date => new Intl.DateTimeFormat('en-US',{month:'short',day:'2-digit',weekday:'short',timeZone:'UTC'}).format(new Date(date + 'T12:00:00Z'));
+const number = value => value.toLocaleString('ko-KR');
+const produce = icon => `/produce-${Math.max(0,icons.indexOf(icon))}.jpg`;
+let store, key, salt, raw, busy = false, toastTimer;
+let view = 'market', receiptDate = dayKey(), month = receiptDate.slice(0,7), renderedDay;
+
+function notify(message) {
+  toast.textContent = message;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.textContent = ''; }, 4800);
+}
+function modal(title, html) {
+  dialog.innerHTML = `<div class="dialog-top"><h2>${title}</h2><button type="button" data-action="close" aria-label="닫기">×</button></div>${html}`;
+  if (!dialog.open) dialog.showModal();
+}
+function button(action, label, extra = '', klass = 'button') {
+  return `<button class="${klass}" type="button" data-action="${action}" ${extra}>${label}</button>`;
+}
+function showEntry() {
+  document.body.classList.remove('inside');
+  header.innerHTML = '<span class="open"><i></i> OPEN</span>';
+  root.innerHTML = `<section class="entrance">
+    <div class="entrance-copy"><p class="eyebrow">${dateLabel(dayKey())}</p>
+    <h1>Day Mart<span>.</span></h1><p>오늘을 담는 가게</p>
+    ${button('unlock', storedVault() ? '오늘의 마트 입장' : '나의 마트 열기', '', 'button primary')}</div><div class="entrance-art" aria-hidden="true"><div class="bag"><div class="bag-items"><span><img src="/produce-1.jpg" alt=""></span><span><img src="/produce-2.jpg" alt=""></span><span><img src="/produce-0.jpg" alt=""></span></div></div></div>
+  </section>`;
+}
+function unlockDialog() {
+  modal('마트 입장', `<form data-form="unlock"><label>입장 비밀번호<input name="password" type="password" autocomplete="current-password" minlength="20" maxlength="512" required autofocus></label>
+    <label>기록 암호<input name="vaultPassword" type="password" autocomplete="off" minlength="12" maxlength="512" required></label><p class="muted">기록 암호는 12자 이상이에요. 처음에는 새로 정하고, 이후에는 같은 암호로 기록을 열어요.</p><p class="form-error" role="alert"></p><button class="button primary">입장하기</button></form>`);
+}
+async function unlock(form) {
+  const data = new FormData(form);
+  const password = data.get('password');
+  const response = await fetch('/api/access', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password})});
+  if (!response.ok) throw new Error(response.status === 503 ? '서버에 마트 비밀번호 설정이 필요해요.' : '비밀번호를 확인해 주세요.');
+  raw = storedVault();
+  const vault = raw ? parseVault(raw) : null;
+  salt = vault?.salt ?? newSalt();
+  key = await derive(data.get('vaultPassword'), salt);
+  try { store = vault ? await unseal(vault, key) : newStore(); }
+  catch { key = null; throw new Error('이 브라우저 기록을 열 수 없어요. 기록을 저장할 때 사용한 비밀번호가 필요해요.'); }
+  view = 'market';
+  receiptDate = dayKey();
+  month = receiptDate.slice(0,7);
+  dialog.close();
+  render();
+}
+async function change(update) {
+  const next = structuredClone(store);
+  update(next);
+  const write = async () => {
+    const sealed = await seal(next, key, salt);
+    persistVault(sealed, raw);
+    raw = sealed;
+  };
+  if (navigator.locks) await navigator.locks.request('day-mart-vault', write);
+  else await write();
+  store = next;
+  if (dialog.open) dialog.close();
+  render();
+}
+const nav = [
+  ['market','▦','진열대'],['warehouse','□','창고'],['journal','✎','저널'],
+  ['daily','▤','일일 영수증'],['monthly','▥','월간 영수증'],['settings','⚙','설정']
+];
+function render() {
+  if (!store) return showEntry();
+  document.body.classList.add('inside');
+  renderedDay = dayKey();
+  const allRows = Object.values(store.days).flatMap(entries);
+  header.innerHTML = `<span class="open"><i></i> OPEN</span><span class="wallet">◉ ${number(total(allRows))} G</span>${button('lock','잠그기','','button subtle')}`;
+  root.innerHTML = `<div class="layout"><nav aria-label="마트 메뉴" class="rail">
+    <div class="shop-brand" aria-label="Day Mart">day<br>mart<span>.</span></div>
+    ${nav.map(([id, icon, label]) => button('navigate',`<span aria-hidden="true">${icon}</span> ${label}`,
+      `data-id="${id}" ${view === id ? 'aria-current="page"' : ''}`, 'nav-button')).join('')}
+    <div class="rail-bottom"><span class="rail-wallet">누적 ${number(total(allRows))}G</span>${button('lock','잠그기','','button subtle')}</div>
+    </nav><div class="page">${({market, warehouse, journal, daily, monthlyPage, settings})[view === 'monthly' ? 'monthlyPage' : view]()}</div></div>`;
+}
+function productCard(product, day) {
+  const id = `data-id="${esc(product.id)}"`;
+  const done = day.entries[product.id];
+  const skipped = day.skipped.includes(product.id);
+  return `<article class="product"><button type="button" class="product-main" data-action="record" ${id}>
+    <span class="product-art"><img src="${produce(product.icon)}" alt=""></span>
+    <span class="product-info"><strong>${esc(product.name)}</strong><span class="product-caption">${esc(product.action || product.goal || types[product.type])}</span><small>${done ? `+${done.gold}G` : skipped ? '휴식' : '10–30G'}</small></span></button>
+    <div class="product-tools">${button('pin', day.pinned.includes(product.id) ? '★' : '☆', `${id} aria-label="오늘의 앞줄 ${day.pinned.includes(product.id) ? '해제' : '추가'}"`, 'mini')}
+    ${button('edit','···',`${id} aria-label="상품 편집"`,'mini')}${button('record',done ? '✓' : '+',`${id} aria-label="활동 기록"`,'mini quick-add')}</div></article>`;
+}
+function market() {
+  const today = renderedDay;
+  const day = getDay(store, today);
+  const products = store.products.filter(product => available(product, today));
+  const front = products.filter(product => day.pinned.includes(product.id) || product.type === 'today');
+  const shelf = products.filter(product => !front.includes(product));
+  const rows = entries(day);
+  return `<div class="market-grid"><div class="shelves">
+    <div class="market-title"><h1>진열대</h1><span>${dateLabel(today)}</span></div>
+    <div class="section-head"><h2>오늘의 앞줄</h2>${button('add-today','＋ 오늘 상품')}</div>
+    ${front.length ? `<div class="products">${front.map(p => productCard(p,day)).join('')}</div>` : '<p class="empty">오늘 할 일을 추가하거나 ☆로 앞줄에 올려요.</p>'}
+    <div class="section-head"><h2>반복 진열 상품</h2>${button('add','＋ 상품 등록')}</div>
+    ${shelf.length ? `<div class="products">${shelf.map(p => productCard(p,day)).join('')}</div>` : '<p class="empty">기르고 싶은 습관을 상품으로 등록해 보세요.</p>'}
+    </div><aside class="basket-panel">
+    <div class="basket-heading"><h2>장바구니 <span>(${rows.length})</span></h2><div><strong>${number(total(rows))}<small> G</small></strong>${button('checkout','계산대', '', 'button primary')}</div></div>
+    <div class="bag-display"><div class="bag ${rows.length ? 'filled' : ''}" aria-hidden="true"><div class="bag-items">${rows.slice(0,9).map(row => `<span class="${row.level === 'goal' ? 'full' : 'small'}"><img src="${produce(row.icon)}" alt=""></span>`).join('')}</div></div>
+    ${rows.length ? '' : '<span class="bag-empty">아직 담은 상품이 없어요</span>'}</div>
+    ${rows.length ? `<ul class="cart-products" aria-label="담은 상품">${rows.map(row => `<li>
+      <img src="${produce(row.icon)}" alt=""><div><strong>${esc(row.name)}</strong><small>${row.gold}G${row.minutes ? ` · ${row.minutes}분` : ''}</small></div>
+      ${button('undo','×',`data-id="${esc(row.id)}" data-date="${today}" aria-label="${esc(row.name)} 장바구니에서 빼기"`,'mini')}
+    </li>`).join('')}</ul>` : ''}
+    </aside></div>`;
+}
+
+function receiptTotal(amount) {
+  return `<div class="receipt-total"><span>TOTAL EARNED</span><strong>${number(amount)}G</strong></div>`;
+}
+function heading(english, title, actions = '') {
+  return `<div class="page-heading"><div><p class="eyebrow">${english}</p><h1>${title}</h1></div>${actions}</div>`;
+}
+function warehouse() {
+  const products = [...store.products].sort((a,b) => Number(a.archived) - Number(b.archived));
+  return heading('STOCKROOM','창고',button('add','＋ 상품 등록')) + `<div class="paper">${products.length ? products.map(p =>
+    `<div class="stock-row"><span>${esc(p.icon)} <strong>${esc(p.name)}</strong><small>${p.archived ? '보관 중' : esc(types[p.type])} · ${esc(p.start)}${p.end ? ' ~ ' + esc(p.end) : ''}</small></span>
+    <div>${button('edit','편집',`data-id="${esc(p.id)}"`)} ${button('archive',p.archived ? '다시 진열' : '보관',`data-id="${esc(p.id)}"`)}</div></div>`).join('') : '<p class="muted">등록한 상품이 여기 모여요.</p>'}</div>`;
+}
+function journalForm(date) {
+  const day = getDay(store,date);
+  return `<form data-form="journal" data-date="${esc(date)}" class="journal-form">
+    <label>오늘의 메모<textarea name="journal" rows="6" maxlength="20000" placeholder="오늘 기억하고 싶은 일을 적어 보세요.">${esc(day.journal)}</textarea></label>
+    <label>영수증에 남길 한 줄<input name="quote" maxlength="240" value="${esc(day.quote)}" placeholder="선택 사항"></label>
+    <div class="form-actions"><button class="button primary">저널 저장</button>${button('tomorrow','선택한 문장을 내일 상품으로')}</div></form>`;
+}
+function dateControl() {
+  return `<label class="date-control">날짜<input type="date" id="receipt-date" value="${esc(receiptDate)}" max="${renderedDay}"></label>`;
+}
+function journal() {
+  return heading('PRIVATE JOURNAL','저널',dateControl()) + `<div class="paper">${journalForm(receiptDate)}</div>`;
+}
+function receiptRows(rows) {
+  return rows.length ? rows.map(row => `<div class="receipt-row details"><span><strong>${esc(row.icon)} ${esc(row.name)}</strong>
+    <small>${[row.action, row.minutes ? row.minutes + '분' : '', row.note].filter(Boolean).map(esc).join(' · ')}</small></span><strong>${row.gold}G</strong></div>`).join('') : '<p class="muted">이날 담은 상품이 없어요.</p>';
+}
+function daily() {
+  const day = getDay(store, receiptDate);
+  const rows = entries(day);
+  return heading('CHECKOUT','일일 영수증',dateControl()) + `<div class="checkout-grid"><article class="receipt print-receipt">
+    <div class="receipt-brand">DAY MART</div><p class="eyebrow">DAILY RECEIPT · ${esc(receiptDate)}</p>
+    ${receiptRows(rows)}${receiptTotal(total(rows))}${day.quote ? `<blockquote>${esc(day.quote)}</blockquote>` : ''}
+    <div class="receipt-footer">THANK YOU FOR YOUR DAY<br><span>▌▏▎▌▏▌▍▎▌▏▎ ▌▎▏▌▍</span></div>
+    ${button('print','인쇄 / PDF', '', 'button wide no-print')}</article>
+    <div class="paper no-print">${journalForm(receiptDate)}</div></div>`;
+}
+function monthlyPage() {
+  const report = monthly(store, month);
+  const control = `<label class="date-control">월 선택<input type="text" id="month" pattern="[0-9]{4}-[0-9]{2}" aria-label="월 선택, YYYY-MM" placeholder="YYYY-MM" value="${esc(month)}"></label>`;
+  return heading('RECEIPT ARCHIVE','월간 영수증',control) + `<article class="receipt print-receipt monthly">
+    <div class="receipt-brand">DAY MART</div><p class="eyebrow">MONTHLY RECEIPT · ${esc(month)}</p>
+    ${report.dates.filter(date => entries(store.days[date]).length || store.days[date].quote).map(date => `<section><h3>${esc(date)}</h3>${receiptRows(entries(store.days[date]))}
+      ${store.days[date].quote ? `<blockquote>${esc(store.days[date].quote)}</blockquote>` : ''}</section>`).join('') || '<p class="muted">이달의 영수증이 아직 비어 있어요.</p>'}
+    ${receiptTotal(report.total)}
+    ${report.activity.length ? `<h3>이번 달에 담은 것</h3>${report.activity.map(a => `<div class="receipt-row"><span>${esc(a.icon)} ${esc(a.name)}${a.completed ? ' · 프로젝트 완료' : ''}</span><strong>${a.count}회 · ${number(a.minutes)}분</strong></div>`).join('')}` : ''}
+    <div class="receipt-footer">THANK YOU FOR YOUR MONTH</div>${button('print','인쇄 / PDF','','button wide no-print')}</article>`;
+}
+function settings() {
+  return heading('MARKET SETTINGS','설정') + `<div class="paper"><h2>기록 보존</h2>
+    <p>기록은 현재 브라우저와 이 주소에 저장돼요. 주소나 브라우저를 바꾸기 전에 암호화 백업을 내려받으세요.</p>
+    <div class="form-actions">${button('export','암호화 백업 내려받기','','button primary')}${button('import','백업에서 복원')}</div></div>`;
+}
+function productDialog(product = {}) {
+  const today = renderedDay;
+  const type = product.type || 'regular';
+  modal(product.id ? '상품 편집' : '새 상품 등록', `<form data-form="product" data-id="${esc(product.id)}">
+    <label>상품 이름<input name="name" required maxlength="80" value="${esc(product.name)}" placeholder="예: 독서" autofocus></label>
+    <div class="field-grid"><label>상품 종류<select name="type">${Object.entries(types).map(([value,label]) => `<option value="${value}" ${type === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+    <label>재료<select name="icon">${icons.map(icon => `<option ${icon === product.icon ? 'selected' : ''}>${icon}</option>`).join('')}</select></label></div>
+    <label>작게 시작하기 · 10G<input name="small" maxlength="120" value="${esc(product.small)}" placeholder="예: 책 2쪽 읽기"></label>
+    <label>오늘의 목표 · 30G<input name="goal" maxlength="120" value="${esc(product.goal)}" placeholder="예: 20분 읽기"></label>
+    <label>다음 행동<input name="action" maxlength="120" value="${esc(product.action)}" placeholder="예: 읽을 챕터 고르기"></label>
+    <div class="field-grid"><label>진열 시작일<input name="start" type="date" required value="${esc(product.start || today)}"></label>
+    <label>종료일 / 프로젝트 마감일<input name="end" type="date" value="${esc(product.end)}"></label></div>
+    <fieldset><legend>반복 요일 · 선택하지 않으면 매일</legend><div class="weekdays">${weekdays.map((day,i) =>
+      `<label><input type="checkbox" name="weekdays" value="${i}" ${product.weekdays?.includes(i) ? 'checked' : ''}>${day}</label>`).join('')}</div></fieldset>
+    <button class="button primary wide">상품 저장</button></form>`);
+}
+function recordDialog(product) {
+  const date = renderedDay;
+  const day = getDay(store,date);
+  const entry = day.entries[product.id];
+  modal(`${esc(product.icon)} ${esc(product.name)}`, `<form data-form="record" data-id="${esc(product.id)}" data-date="${date}">
+    <label>오늘 해낸 일<input name="action" maxlength="120" value="${esc(entry?.action ?? product.action)}" placeholder="비워두면 선택한 목표가 기록돼요"></label>
+    <label>오늘 누적 시간 (분)<input name="minutes" type="number" min="0" max="1440" step="1" value="${entry?.minutes ?? ''}" placeholder="선택 사항"></label>
+    <label>활동 메모<input name="note" maxlength="240" value="${esc(entry?.note)}"></label>
+    ${product.type === 'project' ? `<label class="check"><input name="projectDone" type="checkbox" ${entry?.projectDone ? 'checked' : ''}> 프로젝트 완료</label>` : ''}
+    <div class="form-actions"><button name="level" value="small" class="button">${entry?.level === 'goal' ? '작게 시작으로 수정' : '작게 시작 · 10G'}</button>
+    <button name="level" value="goal" class="button primary">목표 달성 · 30G</button></div>
+    <div class="form-actions">${button('skip',day.skipped.includes(product.id) ? '휴식 해제' : '오늘은 쉬기',`data-id="${esc(product.id)}" data-date="${date}"`,'button subtle')}
+    ${entry ? button('undo','장바구니에서 빼기',`data-id="${esc(product.id)}" data-date="${date}"`,'button subtle') : ''}</div></form>`);
+}
+function editableDay(next, date) { return next.days[date] ??= getDay(next,date); }
+function lock() {
+  if (dialog.open) dialog.close();
+  dialog.replaceChildren();
+  store = key = salt = raw = null;
+  showEntry();
+}
+function tomorrow() {
+  return dayKey(new Date(Date.now() + 86400000));
+}
+const actions = {
+  close: () => dialog.close(),
+  unlock: unlockDialog,
+  lock,
+  navigate: ({id}) => { view = id; render(); },
+  checkout: () => { receiptDate = renderedDay; view = 'daily'; render(); },
+  add: () => productDialog(),
+  'add-today': () => productDialog({type:'today'}),
+  edit: ({id}) => productDialog(store.products.find(p => p.id === id)),
+  record: ({id}) => recordDialog(store.products.find(p => p.id === id)),
+  pin: ({id}) => change(next => {
+    const day = editableDay(next,renderedDay);
+    day.pinned = day.pinned.includes(id) ? day.pinned.filter(item => item !== id) : [...day.pinned,id];
+  }),
+  archive: ({id}) => change(next => {
+    const product = next.products.find(p => p.id === id);
+    product.archived = !product.archived;
+  }),
+  skip: ({id,date}) => change(next => {
+    const day = editableDay(next,date);
+    if (day.skipped.includes(id)) day.skipped = day.skipped.filter(item => item !== id);
+    else {
+      delete day.entries[id];
+      day.skipped.push(id);
+    }
+  }),
+  undo: ({id,date}) => change(next => { delete editableDay(next,date).entries[id]; }),
+  tomorrow: (_, target) => {
+    const selection = window.getSelection()?.toString().trim();
+    const form = target.closest('form');
+    const area = form.elements.journal;
+    const text = area.value.slice(area.selectionStart,area.selectionEnd).trim() || selection || form.elements.quote.value.trim();
+    productDialog({type:'today', start:tomorrow(), name:text.slice(0,80)});
+  },
+  print: () => window.print(),
+  export: () => {
+    if (!raw) return notify('먼저 상품이나 저널을 저장해 주세요.');
+    const url = URL.createObjectURL(new Blob([raw],{type:'application/json'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `DAY-MART-${dayKey()}.daymart.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  },
+  import: () => modal('암호화 백업 복원',`<form data-form="import">
+    <p>백업으로 현재 기록을 교체해요. 필요한 기존 기록은 먼저 내려받으세요.</p>
+    <label>백업 파일<input type="file" name="file" accept=".json,application/json" required></label>
+    <label>백업 당시 기록 암호<input type="password" name="password" required></label>
+    <label class="check"><input type="checkbox" required> 현재 기록을 교체합니다.</label>
+    <button class="button primary">복원하기</button></form>`)
+};
+document.addEventListener('click', async event => {
+  const target = event.target.closest('[data-action]');
+  if (!target || busy) return;
+  busy = true;
+  try { await actions[target.dataset.action](target.dataset,target); }
+  catch (error) { notify(error.message || '변경을 저장하지 못했어요.'); }
+  finally { busy = false; }
+});
+document.addEventListener('change', event => {
+  const {id,value} = event.target;
+  if (id === 'receipt-date' && /^\d{4}-\d{2}-\d{2}$/.test(value) && value <= renderedDay) {
+    receiptDate = value;
+    render();
+  }
+  if (id === 'month' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value)) {
+    month = value;
+    render();
+  }
+});
+document.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (busy) return;
+  const form = event.target;
+  const data = new FormData(form);
+  const value = name => String(data.get(name) ?? '').trim();
+  const submit = event.submitter;
+  if (submit) submit.disabled = true;
+  busy = true;
+  try {
+    switch (form.dataset.form) {
+      case 'unlock': await unlock(form); break;
+      case 'product': {
+        const id = form.dataset.id || crypto.randomUUID();
+        const type = value('type');
+        const start = value('start');
+        const end = type === 'today' ? start : value('end');
+        if (!value('name')) throw new Error('상품 이름을 입력해 주세요.');
+        if (end && end < start) throw new Error('종료일은 시작일 이후로 선택해 주세요.');
+        await change(next => {
+          const previous = next.products.find(p => p.id === id);
+          const product = {id,type,start,end,name:value('name'),icon:value('icon'),small:value('small'),goal:value('goal'),
+            action:value('action'),weekdays:data.getAll('weekdays').map(Number),archived:previous?.archived ?? false};
+          if (previous) Object.assign(previous,product);
+          else next.products.push(product);
+        });
+        notify('상품을 저장했어요.');
+        break;
+      }
+      case 'record': {
+        const {id,date} = form.dataset;
+        const product = store.products.find(p => p.id === id);
+        const level = submit?.value === 'goal' ? 'goal' : 'small';
+        await change(next => {
+          const day = editableDay(next,date);
+          day.skipped = day.skipped.filter(item => item !== id);
+          day.entries[id] = {id, level, gold:gold(level), name:product.name, icon:product.icon,
+            minutes:Number(value('minutes')) || 0, note:value('note'), projectDone:product.type === 'project' && data.has('projectDone'),
+            action:value('action') || (level === 'goal' ? product.goal : product.small)};
+        });
+        notify('장바구니에 담았어요.');
+        break;
+      }
+      case 'journal':
+        await change(next => Object.assign(editableDay(next,form.dataset.date),{journal:value('journal'),quote:value('quote')}));
+        notify('저널을 저장했어요.');
+        break;
+      case 'import': {
+        const file = data.get('file');
+        if (!file.size || file.size > 8000000) throw new Error('백업 파일 크기를 확인해 주세요.');
+        let imported;
+        try {
+          const vault = parseVault(await file.text());
+          imported = await unseal(vault, await derive(data.get('password'),vault.salt));
+        } catch { throw new Error('백업 파일과 당시 기록 암호를 확인해 주세요.'); }
+        await change(next => Object.assign(next,imported));
+        notify('백업을 복원했어요.');
+        break;
+      }
+    }
+  } catch (error) {
+    const field = form.querySelector('.form-error');
+    if (field) field.textContent = error.message;
+    else notify(error.message || '변경을 저장하지 못했어요.');
+  } finally {
+    busy = false;
+    if (submit) submit.disabled = false;
+  }
+});
+setInterval(() => {
+  if (store && !busy && !dialog.open && view === 'market' && renderedDay !== dayKey()) render();
+}, 15000);
+showEntry();

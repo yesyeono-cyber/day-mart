@@ -206,8 +206,8 @@ function journalForm(date) {
       <input type="hidden" name="question" value="${esc(day.question)}">
       ${button('draw-question',day.question ? '다시 뽑기' : '질문 뽑기')}
     </div>
-    <label>${date === renderedDay ? '오늘의 메모' : '저널 메모'}<textarea name="journal" rows="6" maxlength="20000" placeholder="오늘 기억하고 싶은 일을 적어 보세요.">${esc(day.journal)}</textarea></label>
-    <label>영수증에 남길 한 줄<input name="quote" maxlength="240" value="${esc(day.quote)}" placeholder="선택 사항"></label>
+    <label class="journal-lines">${date === renderedDay ? '오늘의 메모' : '저널 메모'}<textarea name="journal" rows="6" maxlength="20000" placeholder="오늘 기억하고 싶은 일을 적어 보세요.">${esc(day.journal)}</textarea></label>
+    <label class="journal-quote">영수증에 남길 한 줄<input name="quote" maxlength="240" value="${esc(day.quote)}" placeholder="선택 사항"></label>
     <div class="form-actions"><button class="button primary">저널 저장</button>${button('tomorrow','선택한 문장을 내일 상품으로')}</div>
     <div class="journal-feedback" aria-live="polite"></div></form>`;
 }
@@ -222,10 +222,20 @@ function journal() {
       `<time datetime="${esc(date)}">${archiveDate.format(new Date(date + 'T12:00:00Z'))}</time><span>${esc(day.journal.replace(/\s+/g,' ').slice(0,110))}</span>`,
       `data-date="${esc(date)}" ${date === receiptDate ? 'aria-current="date"' : ''}`, 'journal-history-row');
   }).join('');
-  return heading('PRIVATE JOURNAL','저널',dateControl()) + `<div class="journal-grid">
-    <div class="paper">${journalForm(receiptDate)}</div>
-    <aside class="paper journal-history"><h2>저널 모아보기 <small>${dates.length}개</small></h2>
-    ${list || '<p class="muted">저널을 저장하면 여기에 날짜별로 모여요.</p>'}</aside></div>`;
+  const date = archiveDate.format(new Date(receiptDate + 'T12:00:00Z'));
+  return `<section class="notebook">
+    <div class="notebook-sheet">
+      <header class="notebook-heading">
+        <div><h1>저널</h1><time datetime="${esc(receiptDate)}">${date}</time></div>
+        ${dateControl()}
+      </header>
+      ${journalForm(receiptDate)}
+    </div>
+    <aside class="journal-history notebook-index">
+      <h2>저널 모아보기 <small>${dates.length}개</small></h2>
+      ${list || '<p class="muted">저널을 저장하면 여기에 날짜별로 모여요.</p>'}
+    </aside>
+  </section>`;
 }
 function receiptRows(rows) {
   return rows.length ? rows.map(row => `<div class="receipt-row details"><span><strong>${esc(row.icon)} ${esc(row.name)}</strong>

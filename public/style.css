@@ -308,7 +308,6 @@ dialog::backdrop { background: #23242166; }
 }
 .signin { display: inline-block; text-decoration: none; }
 
-.journal-grid { display: grid; grid-template-columns: minmax(0,1.45fr) minmax(215px,1fr); gap: 20px; align-items: start; }
 .journal-question { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 15px; border-radius: 10px; background: #f0eee4; }
 .journal-question .eyebrow { color: #695542; margin: 0 0 5px; }
 .journal-question .question-text { font-size: .92rem; line-height: 1.5; margin: 0; }
@@ -322,4 +321,103 @@ dialog::backdrop { background: #23242166; }
 .journal-history-row:hover, .journal-history-row[aria-current] { background: #f0eee6; }
 .journal-history-row time { font-size: .86rem; font-weight: 700; }
 .journal-history-row span { font-size: .81rem; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
-@media (max-width: 720px) { .journal-grid { grid-template-columns: minmax(0,1fr); } }
+
+.notebook {
+  --notebook-ink: #323b31;
+  --notebook-line: #dcd9ca;
+  --notebook-paper: #fcf9ef;
+  --notebook-cover: #dce1d5;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(184px, .35fr);
+  align-items: stretch;
+  position: relative;
+  isolation: isolate;
+  max-width: 1000px;
+  margin: 6px auto 12px;
+  color: var(--notebook-ink);
+  background: var(--notebook-cover);
+  border: 1px solid #c8d0c1;
+  border-radius: 11px 16px 19px 10px;
+  box-shadow: 0 5px 0 #c2cabb, 0 13px 25px #383e2720;
+}
+.notebook-sheet {
+  position: relative;
+  min-width: 0;
+  min-height: 560px;
+  margin: 7px 0 8px 9px;
+  padding: 24px clamp(24px, 4vw, 53px) 31px;
+  border: 1px solid #e9e0ce;
+  border-radius: 6px 5px 10px 8px;
+  background: linear-gradient(90deg,#cdbfa626,transparent 26px), var(--notebook-paper);
+  box-shadow: 1px 2px 0 #d1c9b5, 2px 5px 0 #ece5d6, 3px 6px 0 #c3bda9;
+}
+.notebook-sheet::before {
+  content: "";
+  position: absolute;
+  top: 35px;
+  bottom: 33px;
+  left: -9px;
+  width: 21px;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 3px 3px at 15px 13px,#858f7d 80%,transparent 100%) 0 0 / 21px 39px repeat-y,
+    radial-gradient(ellipse 9px 4px at 9px 13px,transparent 52%,#5b6659 62%,#86917c 88%,transparent 100%) 0 0 / 21px 39px repeat-y;
+}
+.notebook-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  padding-bottom: 16px;
+  margin-bottom: 17px;
+  border-bottom: 1px solid var(--notebook-line);
+}
+.notebook-heading h1 { margin: 0 0 6px; font-size: clamp(1.9rem, 4.4vw, 2.8rem); line-height: 1.02; letter-spacing: -.075em; }
+.notebook-heading time { font-size: .84rem; color: #52604d; }
+.notebook-heading .date-control { width: 123px; color: #52604d; font-size: .75rem; }
+.notebook-heading input { padding: 5px 7px; background: #fffdf688; border-color: #d9d3c4; }
+.notebook .journal-form { gap: 18px; }
+.notebook .journal-question {
+  width: min(100%, 475px);
+  padding: 13px 14px;
+  border: 1px solid #e5d6a5;
+  border-radius: 4px 4px 13px 4px;
+  background: #f6e9bd;
+  box-shadow: 1px 3px 0 #63532615;
+}
+.notebook .journal-question .eyebrow { font-size: .68rem; }
+.notebook .journal-question .button { padding: 6px 10px; border-color: #d4bf80; background: #fff8df; }
+.notebook .journal-lines { display: grid; gap: 4px; }
+.notebook .journal-lines textarea {
+  --ruling: 30px;
+  min-height: 211px;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0 4px;
+  background: repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--ruling) - 1px),var(--notebook-line) calc(var(--ruling) - 1px),var(--notebook-line) var(--ruling));
+  background-attachment: local;
+  color: var(--notebook-ink);
+  font-size: 1rem;
+  line-height: var(--ruling);
+}
+.notebook .journal-lines textarea::placeholder { color: #6d7565; }
+.notebook .journal-quote input { background: #fffdf5; border-color: #ded7c5; }
+.notebook .button.primary { background: #3a4938; border-color: #3a4938; }
+.notebook .button.primary:hover { background: #4b5b46; }
+.notebook .form-actions .button:not(.primary) { border-color: #d8d2c3; background: #fffdf6; }
+.notebook-index { padding: 23px 13px 23px 15px; min-width: 0; }
+.notebook-index h2 { font-size: .94rem; padding: 4px 7px 10px; }
+.notebook-index .muted { padding: 0 7px; }
+.notebook-index .journal-history-row { border-top-color: #c7d0c0; }
+.notebook-index .journal-history-row:hover, .notebook-index .journal-history-row[aria-current] { border-radius: 0 5px 5px 0; background: #edf0e8; box-shadow: inset 2px 0 #798d71; }
+@media (max-width: 770px) {
+  .notebook { grid-template-columns: minmax(0, 1fr); }
+  .notebook-sheet { margin-right: 7px; padding: 20px 18px 25px 24px; min-height: auto; }
+  .notebook-index { padding-inline: 22px; }
+}
+@media (max-width: 380px) {
+  .notebook-heading { gap: 7px; }
+  .notebook-heading .date-control { width: 110px; }
+  .notebook .journal-question { flex-wrap: wrap; }
+}

@@ -52,5 +52,5 @@ test('Google callback fails closed without the initiating browser cookie', async
   Object.assign(process.env,config);
   const response = await call({query:{action:'callback',code:'anything',state:'anything'}});
   assert.equal(response.code,303);
-  assert.equal(response.headers.Location,'/?login=failed');
+  assert.equal(response.headers.Location,'/?login=state');
 });

@@ -135,8 +135,8 @@ async function change(update) {
   render();
 }
 const nav = [
-  ['market','▦','진열대'],['warehouse','□','창고'],['journal','✎','저널'],
-  ['daily','▤','일일 영수증'],['monthly','▥','월간 영수증'],['settings','⚙','설정']
+  ['market','진열대'],['journal','저널'],['daily','일일 영수증'],
+  ['monthly','월간 영수증'],['warehouse','창고'],['settings','설정']
 ];
 function render() {
   if (!store) return showEntry();
@@ -144,10 +144,10 @@ function render() {
   renderedDay = dayKey();
   const allRows = Object.values(store.days).flatMap(entries);
   header.innerHTML = `<span class="open"><i></i> OPEN</span><span class="wallet">◉ ${number(total(allRows))} G</span>${cloud.signedIn ? button('logout','로그아웃','','button subtle') : button('lock','잠그기','','button subtle')}`;
-  root.innerHTML = `<div class="layout"><nav aria-label="마트 메뉴" class="rail">
-    <div class="shop-brand" aria-label="Day Mart">day<br>mart<span>.</span></div>
-    ${nav.map(([id, icon, label]) => button('navigate',`<span aria-hidden="true">${icon}</span> ${label}`,
-      `data-id="${id}" ${view === id ? 'aria-current="page"' : ''}`, 'nav-button')).join('')}
+  root.innerHTML = `<div class="layout view-${view}"><nav aria-label="마트 메뉴" class="rail">
+    <div class="shop-brand" aria-label="Day Mart">Day Mart<span>.</span></div>
+    <div class="rail-links">${nav.map(([id, label]) => button('navigate',label,
+      `data-id="${id}" ${view === id ? 'aria-current="page"' : ''}`, 'nav-button')).join('')}</div>
     <div class="rail-bottom"><span class="rail-wallet">누적 ${number(total(allRows))}G</span>${cloud.signedIn ? button('logout','로그아웃','','button subtle') : button('lock','잠그기','','button subtle')}</div>
     </nav><div class="page">${({market, warehouse, journal, daily, monthlyPage, settings})[view === 'monthly' ? 'monthlyPage' : view]()}</div></div>`;
 }
@@ -155,11 +155,11 @@ function productCard(product, day) {
   const id = `data-id="${esc(product.id)}"`;
   const done = day.entries[product.id];
   const skipped = day.skipped.includes(product.id);
-  return `<article class="product"><button type="button" class="product-main" data-action="record" ${id}>
+  return `<article class="product ${done ? 'product-recorded' : ''}"><button type="button" class="product-main" data-action="record" ${id}>
     <span class="product-art"><img src="${produce(product.icon)}" alt=""></span>
-    <span class="product-info"><strong>${esc(product.name)}</strong><span class="product-caption">${esc(product.action || product.goal || types[product.type])}</span><small>${done ? `+${done.gold}G` : skipped ? '휴식' : '10–30G'}</small></span></button>
+    <span class="product-info"><strong>${esc(product.name)}</strong><span class="product-caption">${esc(product.action || product.goal || types[product.type])}</span><span class="product-meta"><small>${done ? `담았어요 · ${done.gold}G` : skipped ? '휴식' : '10–30G'}</small><span class="product-record-label">${done ? '기록 보기' : '기록하기'}</span></span></span></button>
     <div class="product-tools">${button('pin', day.pinned.includes(product.id) ? '★' : '☆', `${id} aria-label="오늘의 앞줄 ${day.pinned.includes(product.id) ? '해제' : '추가'}"`, 'mini')}
-    ${button('edit','···',`${id} aria-label="상품 편집"`,'mini')}${button('record',done ? '✓' : '+',`${id} aria-label="활동 기록"`,'mini quick-add')}</div></article>`;
+    ${button('edit','···',`${id} aria-label="상품 편집"`,'mini')}</div></article>`;
 }
 function market() {
   const today = renderedDay;
@@ -168,21 +168,27 @@ function market() {
   const front = products.filter(product => day.pinned.includes(product.id) || product.type === 'today');
   const shelf = products.filter(product => !front.includes(product));
   const rows = entries(day);
-  return `<div class="market-grid"><div class="shelves">
-    <div class="market-title"><h1>진열대</h1></div>
-    <div class="section-head today-head"><div><h2>오늘의 앞줄</h2><time datetime="${today}">${shelfDate.format(new Date(today + 'T12:00:00Z'))}</time></div>${button('add-today','＋ 오늘 상품')}</div>
-    ${front.length ? `<div class="products">${front.map(p => productCard(p,day)).join('')}</div>` : '<p class="empty">오늘 할 일을 추가하거나 ☆로 앞줄에 올려요.</p>'}
-    <div class="section-head"><h2>반복 진열 상품</h2>${button('add','＋ 상품 등록')}</div>
-    ${shelf.length ? `<div class="products">${shelf.map(p => productCard(p,day)).join('')}</div>` : '<p class="empty">기르고 싶은 습관을 상품으로 등록해 보세요.</p>'}
-    </div><aside class="basket-panel">
-    <div class="basket-heading"><h2>장바구니 <span>(${rows.length})</span></h2><div><strong>${number(total(rows))}<small> G</small></strong>${button('checkout','계산대', '', 'button primary')}</div></div>
-    <div class="bag-display"><div class="bag ${rows.length ? 'filled' : ''}" aria-hidden="true"><div class="bag-items">${rows.slice(0,9).map(row => `<span class="${row.level === 'goal' ? 'full' : 'small'}"><img src="${produce(row.icon)}" alt=""></span>`).join('')}</div></div>
-    ${rows.length ? '' : '<span class="bag-empty">아직 담은 상품이 없어요</span>'}</div>
+  const amount = number(total(rows));
+  return `<header class="market-title"><h1>진열대</h1>
+    ${button('add','상품 등록', '', 'button primary')}</header>
+    <div class="mobile-basket">
+      ${button('show-basket',`장바구니 <span>${rows.length}개 · ${amount}G</span>`, '', 'button basket-jump')}
+      ${button('checkout','계산대', '', 'button')}
+    </div>
+    <div class="market-grid"><div class="shelves">
+    <section class="shelf-section"><div class="section-head today-head"><div><h2>오늘의 앞줄</h2><time datetime="${today}">${shelfDate.format(new Date(today + 'T12:00:00Z'))}</time></div>${button('add-today','오늘 상품 추가')}</div>
+    ${front.length ? `<div class="products">${front.map(p => productCard(p,day)).join('')}</div>` : '<p class="empty">별표로 오늘 집중할 상품을 올려두세요.</p>'}</section>
+    <section class="shelf-section"><div class="section-head"><h2>반복 진열 상품</h2></div>
+    ${shelf.length ? `<div class="products">${shelf.map(p => productCard(p,day)).join('')}</div>` : '<p class="empty">상품을 등록해 꾸준히 하고 싶은 습관을 진열하세요.</p>'}</section>
+    </div><aside class="basket-panel" id="today-basket" aria-labelledby="basket-title" tabindex="-1">
+    <div class="basket-heading"><h2 id="basket-title">장바구니 <span>${rows.length}개</span></h2><strong>${amount}<small> G</small></strong></div>
+    <div class="bag-display"><div class="bag ${rows.length ? 'filled' : ''}" aria-hidden="true"><div class="bag-items">${rows.slice(0,9).map(row => `<span class="${row.level === 'goal' ? 'full' : 'small'}"><img src="${produce(row.icon)}" alt=""></span>`).join('')}</div></div></div>
+    ${rows.length ? '' : '<p class="basket-empty">오늘 해낸 활동을 담아보세요.</p>'}
     ${rows.length ? `<ul class="cart-products" aria-label="담은 상품">${rows.map(row => `<li>
       <img src="${produce(row.icon)}" alt=""><div><strong>${esc(row.name)}</strong><small>${row.gold}G${row.minutes ? ` · ${row.minutes}분` : ''}</small></div>
       ${button('undo','×',`data-id="${esc(row.id)}" data-date="${today}" aria-label="${esc(row.name)} 장바구니에서 빼기"`,'mini')}
     </li>`).join('')}</ul>` : ''}
-    </aside></div>`;
+    ${button('checkout','오늘의 계산대', '', 'button wide basket-checkout')}</aside></div>`;
 }
 
 function receiptTotal(amount) {
@@ -247,7 +253,7 @@ function daily() {
   return heading('CHECKOUT','일일 영수증',dateControl()) + `<div class="checkout-grid"><article class="receipt print-receipt">
     <div class="receipt-brand">DAY MART</div><p class="eyebrow">DAILY RECEIPT · ${esc(receiptDate)}</p>
     ${receiptRows(rows)}${receiptTotal(total(rows))}${day.quote ? `<blockquote>${esc(day.quote)}</blockquote>` : ''}
-    <div class="receipt-footer">THANK YOU FOR YOUR DAY<br><span>▌▏▎▌▏▌▍▎▌▏▎ ▌▎▏▌▍</span></div>
+    <div class="receipt-footer">THANK YOU FOR YOUR DAY<br><span class="receipt-barcode" aria-hidden="true"></span></div>
     ${button('print','인쇄 / PDF', '', 'button wide no-print')}</article>
     <div class="paper no-print">${journalForm(receiptDate)}</div></div>`;
 }
@@ -327,6 +333,7 @@ const actions = {
     form.querySelector('.question-text').textContent = field.value;
     target.textContent = '다시 뽑기';
   },
+  'show-basket': () => document.querySelector('#today-basket')?.focus(),
   checkout: () => { receiptDate = renderedDay; view = 'daily'; render(); },
   add: () => productDialog(),
   'add-today': () => productDialog({type:'today'}),

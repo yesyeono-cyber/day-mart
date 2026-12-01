@@ -421,7 +421,22 @@ async function initialize() {
   const result = new URLSearchParams(location.search).get('login');
   if (result) {
     history.replaceState(null,'',location.pathname);
-    notify(result === 'denied' ? '등록된 Google 계정으로 로그인해 주세요.' : 'Google 로그인에 실패했어요. 다시 시도해 주세요.');
+    const loginMessages = {
+      denied:'등록된 Google 계정으로 로그인해 주세요.',
+      cancelled:'Google 로그인 승인이 취소됐어요.',
+      state:'로그인을 시작한 브라우저에서 다시 시도해 주세요. (연결 확인)',
+      client:'Google 로그인 설정을 확인해야 해요. (클라이언트 확인)',
+      expired:'Google 로그인 요청이 만료됐거나 이미 사용됐어요. 다시 시도해 주세요.',
+      code:'Google 로그인 승인 정보가 도착하지 않았어요.',
+      exchange:'Google 로그인 승인 정보를 확인하지 못했어요.',
+      identity:'Google 계정 정보를 불러오지 못했어요.'
+    };
+    const message = Object.hasOwn(loginMessages,result) ? loginMessages[result] : 'Google 로그인에 실패했어요. 다시 시도해 주세요.';
+    const error = document.createElement('p');
+    error.setAttribute('role','alert');
+    error.className = 'form-error';
+    error.textContent = message;
+    root.querySelector('.entrance-copy').append(error);
   }
 }
 initialize();

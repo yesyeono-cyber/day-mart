@@ -25,3 +25,25 @@ Node.js 22 이상이 필요합니다. 이 폴더에서 `npm run dev`를 실행�
 브라우저 데이터 삭제, 주소 변경, 기기 변경 전에 설정에서 백업을 내려받으세요. 내려받은 백업 파일에는 저널을 포함한 기록이 들어 있습니다.
 
 - [Vercel 프로젝트 및 Git 연결](https://vercel.com/docs/project-configuration/project-settings)
+
+## 본인 전용 Google 로그인과 자동 동기화
+
+Google Cloud에서 웹 애플리케이션 OAuth 클라이언트를 설정하세요. 승인된 리디렉션 URI는 `https://day-mart.vercel.app/api/sync?action=callback`입니다. Google Cloud에서 필요하면 본인 계정을 테스트 사용자로 추가하세요. Supabase SQL Editor에서 `setup/sync.sql`을 실행하세요.
+
+Vercel Production 환경 변수에는 아래 값을 직접 넣고, 값은 Git이나 채팅에 공유하지 마세요.
+
+| 변수 | 값 |
+|---|---|
+| `GOOGLE_CLIENT_ID` | Google 웹 OAuth 클라이언트 ID |
+| `GOOGLE_CLIENT_SECRET` | Google 웹 OAuth 클라이언트 시크릿 |
+| `DAY_MART_OWNER_EMAIL` | 접속을 허용할 Google 계정 하나 |
+| `DAY_MART_SESSION_SECRET` | 32자 이상의 무작위 세션 서명용 문자열 |
+| `SUPABASE_URL` | Supabase 프로젝트 URL |
+| `SUPABASE_SERVER_KEY` | Supabase의 서버 전용 secret 또는 service_role 키 |
+
+서버 설정을 모두 적용한 뒤 재배포하면 Google 로그인 모드가 활성화됩니다. 날짜, 활동 시간, 저널 등은 등록한 Google 계정의 Supabase 데이터로 저장됩니다. 기술 검증은 별도 테스트 프로젝트 또는 기록이 비어 있는 환경에서 먼저 진행하세요.
+
+처음에는 **기존 상품과 기록이 들어 있는 브라우저에서 먼저** 로그인하세요. 그 계정의 온라인 기록이 아직 없으면 브라우저 기록을 한 번 올립니다. 두 번째 기기에서 같은 계정으로 로그인하면 온라인 기록을 불러옵니다. 온라인 기록이 이미 있는 경우에는 브라우저별 예전 기록을 자동으로 합치지 않습니다. 두 기기에서 동시에 저장하면 먼저 저장된 버전을 기준으로 다시 입력하도록 안내합니다.
+
+- [Google OpenID Connect 설정](https://developers.google.com/identity/openid-connect/openid-connect)
+- [Supabase 데이터 보안](https://supabase.com/docs/guides/database/secure-data)

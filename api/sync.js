@@ -33,8 +33,13 @@ function readIdentity(session, secret, owner) {
 
 export default async function sync(req,res) {
   res.setHeader('Cache-Control','no-store');
-  const {GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, DAY_MART_OWNER_EMAIL, DAY_MART_SESSION_SECRET,
-    SUPABASE_URL, SUPABASE_SERVER_KEY} = process.env;
+  const setting = name => process.env[name]?.trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+  const GOOGLE_CLIENT_ID = setting('GOOGLE_CLIENT_ID');
+  const GOOGLE_CLIENT_SECRET = setting('GOOGLE_CLIENT_SECRET');
+  const DAY_MART_OWNER_EMAIL = setting('DAY_MART_OWNER_EMAIL');
+  const DAY_MART_SESSION_SECRET = setting('DAY_MART_SESSION_SECRET');
+  const SUPABASE_URL = setting('SUPABASE_URL');
+  const SUPABASE_SERVER_KEY = setting('SUPABASE_SERVER_KEY');
   const owner = DAY_MART_OWNER_EMAIL?.trim().toLowerCase();
   const configured = Boolean(owner && GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET &&
     DAY_MART_SESSION_SECRET?.length >= 32 && SUPABASE_SERVER_KEY && SUPABASE_URL?.startsWith('https://'));
@@ -69,6 +74,12 @@ export default async function sync(req,res) {
       });
       if (!exchange.ok) {
         const {error} = await exchange.json().catch(() => ({}));
+        if (error === 'invalid_client' || error === 'unauthorized_client') {
+          console.warn('DAY MART Google client rejected', {
+            error, clientIdFormat: /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(GOOGLE_CLIENT_ID),
+            clientSecretFormat: /^GOCSPX-[a-zA-Z0-9_-]+$/.test(GOOGLE_CLIENT_SECRET)
+          });
+        }
         return loginFailure(res,error === 'invalid_client' || error === 'unauthorized_client' ? 'client' :
           error === 'invalid_grant' ? 'expired' : 'exchange');
       }

@@ -27,3 +27,23 @@ export function monthly(store, month) {
   }
   return {dates, activity:[...activity.values()], total:total([...activity.values()])};
 }
+
+export function saveJournal(store, date, {journal, quote, question}) {
+  const day = store.days[date] ??= newDay();
+  Object.assign(day, {journal, quote, question});
+
+  const journalProduct = store.products.find(product => product.name.trim() === '하루 저널');
+  const id = entries(day).find(entry => entry.source === 'journal')?.id ?? journalProduct?.id ?? 'day-mart-journal';
+  const previous = day.entries[id];
+  if (!journal) {
+    if (previous?.source === 'journal') delete day.entries[id];
+    return {added:false, removed:previous?.source === 'journal', gold:day.entries[id]?.gold ?? 0};
+  }
+  day.skipped = day.skipped.filter(item => item !== id);
+  if (previous) return {added:false, removed:false, gold:previous.gold};
+  day.entries[id] = {
+    id, name:journalProduct?.name ?? '하루 저널', icon:journalProduct?.icon ?? '🍒',
+    level:'small', gold:gold('small'), minutes:0, note:'', action:'저널 작성', source:'journal'
+  };
+  return {added:true, removed:false, gold:day.entries[id].gold};
+}

@@ -1,5 +1,5 @@
 import {syncRequest} from './sync.js';
-import {icons, types, newStore, dayKey, getDay, entries, total, gold, available, monthly} from './model.js';
+import {icons, types, newStore, dayKey, getDay, entries, total, gold, available, monthly, saveJournal} from './model.js';
 import {storedVault, persistVault, newSalt, parseVault, derive, seal, unseal, devicePassword} from './vault.js';
 
 const root = document.querySelector('#root');
@@ -10,6 +10,27 @@ const weekdays = ['일','월','화','수','목','금','토'];
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const dateLabel = date => new Intl.DateTimeFormat('en-US',{month:'short',day:'2-digit',weekday:'short',timeZone:'UTC'}).format(new Date(date + 'T12:00:00Z'));
 const shelfDate = new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',weekday:'short',timeZone:'UTC'});
+const archiveDate = new Intl.DateTimeFormat('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'short',timeZone:'UTC'});
+const journalQuestions = [
+  '오늘 하루에서 다시 떠올리고 싶은 장면은?',
+  '오늘의 나에게 고맙다고 말하고 싶은 일은?',
+  '생각보다 괜찮았던 순간이 있었나요?',
+  '오늘 알게 된 작은 사실은 무엇인가요?',
+  '지금 이 기분에 제목을 붙인다면?',
+  '오늘 잘 쉬었다고 느낀 순간은 언제였나요?',
+  '오늘 마음에 남은 말이나 문장이 있나요?',
+  '오늘 덜 신경 써도 됐던 일은 무엇인가요?',
+  '내일의 나에게 한 문장을 남긴다면?',
+  '오늘 다시 선택해도 똑같이 할 일은 무엇인가요?',
+  '오늘 내 기분을 바꿔준 음식이나 음악은?',
+  '오늘 작게라도 용기를 낸 순간은 언제였나요?',
+  '지금 가장 필요한 건 무엇인가요?',
+  '오늘 일어난 일 중 뜻밖에 즐거웠던 건?',
+  '오늘의 속도를 한 단어로 표현한다면?',
+  '요즘의 나에게 익숙해지고 있는 것은?',
+  '내일 하나만 가볍게 시작한다면 무엇을 할까요?',
+  '오늘 누구에게 어떤 마음을 전하고 싶었나요?'
+];
 const number = value => value.toLocaleString('ko-KR');
 const produce = icon => `/produce-${Math.max(0,icons.indexOf(icon))}.jpg`;
 let store, key, salt, raw, busy = false, toastTimer;
@@ -179,15 +200,32 @@ function warehouse() {
 function journalForm(date) {
   const day = getDay(store,date);
   return `<form data-form="journal" data-date="${esc(date)}" class="journal-form">
-    <label>오늘의 메모<textarea name="journal" rows="6" maxlength="20000" placeholder="오늘 기억하고 싶은 일을 적어 보세요.">${esc(day.journal)}</textarea></label>
+    <div class="journal-question">
+      <div><p class="eyebrow">${date === renderedDay ? '오늘의 랜덤 질문' : '저널 질문'}</p>
+      <p class="question-text" aria-live="polite">${esc(day.question || '무엇을 쓸지 고민된다면 질문을 뽑아보세요.')}</p></div>
+      <input type="hidden" name="question" value="${esc(day.question)}">
+      ${button('draw-question',day.question ? '다시 뽑기' : '질문 뽑기')}
+    </div>
+    <label>${date === renderedDay ? '오늘의 메모' : '저널 메모'}<textarea name="journal" rows="6" maxlength="20000" placeholder="오늘 기억하고 싶은 일을 적어 보세요.">${esc(day.journal)}</textarea></label>
     <label>영수증에 남길 한 줄<input name="quote" maxlength="240" value="${esc(day.quote)}" placeholder="선택 사항"></label>
-    <div class="form-actions"><button class="button primary">저널 저장</button>${button('tomorrow','선택한 문장을 내일 상품으로')}</div></form>`;
+    <div class="form-actions"><button class="button primary">저널 저장</button>${button('tomorrow','선택한 문장을 내일 상품으로')}</div>
+    <div class="journal-feedback" aria-live="polite"></div></form>`;
 }
 function dateControl() {
   return `<label class="date-control">날짜<input type="date" id="receipt-date" value="${esc(receiptDate)}" max="${renderedDay}"></label>`;
 }
 function journal() {
-  return heading('PRIVATE JOURNAL','저널',dateControl()) + `<div class="paper">${journalForm(receiptDate)}</div>`;
+  const dates = Object.keys(store.days).filter(date => store.days[date].journal?.trim()).sort().reverse();
+  const list = dates.map(date => {
+    const day = store.days[date];
+    return button('journal-date',
+      `<time datetime="${esc(date)}">${archiveDate.format(new Date(date + 'T12:00:00Z'))}</time><span>${esc(day.journal.replace(/\s+/g,' ').slice(0,110))}</span>`,
+      `data-date="${esc(date)}" ${date === receiptDate ? 'aria-current="date"' : ''}`, 'journal-history-row');
+  }).join('');
+  return heading('PRIVATE JOURNAL','저널',dateControl()) + `<div class="journal-grid">
+    <div class="paper">${journalForm(receiptDate)}</div>
+    <aside class="paper journal-history"><h2>저널 모아보기 <small>${dates.length}개</small></h2>
+    ${list || '<p class="muted">저널을 저장하면 여기에 날짜별로 모여요.</p>'}</aside></div>`;
 }
 function receiptRows(rows) {
   return rows.length ? rows.map(row => `<div class="receipt-row details"><span><strong>${esc(row.icon)} ${esc(row.name)}</strong>
@@ -269,6 +307,16 @@ const actions = {
     lock();
   },
   navigate: ({id}) => { view = id; render(); },
+  'journal-date': ({date}) => { receiptDate = date; render(); },
+  'journal-receipt': ({date}) => { receiptDate = date; view = 'daily'; render(); },
+  'draw-question': (_, target) => {
+    const form = target.closest('form');
+    const field = form.elements.question;
+    const choices = journalQuestions.filter(question => question !== field.value);
+    field.value = choices[Math.floor(Math.random() * choices.length)];
+    form.querySelector('.question-text').textContent = field.value;
+    target.textContent = '다시 뽑기';
+  },
   checkout: () => { receiptDate = renderedDay; view = 'daily'; render(); },
   add: () => productDialog(),
   'add-today': () => productDialog({type:'today'}),
@@ -377,10 +425,29 @@ document.addEventListener('submit', async event => {
         notify('장바구니에 담았어요.');
         break;
       }
-      case 'journal':
-        await change(next => Object.assign(editableDay(next,form.dataset.date),{journal:value('journal'),quote:value('quote')}));
-        notify('저널을 저장했어요.');
+      case 'journal': {
+        const date = form.dataset.date;
+        const journal = value('journal');
+        let result;
+        if (submit) submit.textContent = '저장 중…';
+        try {
+          await change(next => {
+            result = saveJournal(next,date,{journal,quote:value('quote'),question:value('question')});
+          });
+        } finally {
+          if (submit) submit.textContent = '저널 저장';
+        }
+        const status = root.querySelector('.journal-feedback');
+        if (journal) {
+          const update = result.added ? `장바구니에 하루 저널을 담았어요. +${result.gold}G` : `장바구니에 하루 저널이 담겨 있어요. ${result.gold}G`;
+          status.innerHTML = `<div><strong>✓ 저널을 저장했어요.</strong><p>${update}</p></div>${button('journal-receipt','영수증 보기',`data-date="${esc(date)}"`)}`;
+        } else {
+          status.textContent = result.removed ? '변경을 저장하고 자동으로 담긴 하루 저널을 뺐어요.' : '변경을 저장했어요.';
+        }
+        status.tabIndex = -1;
+        status.focus();
         break;
+      }
       case 'import': {
         const file = data.get('file');
         if (!file.size || file.size > 8000000) throw new Error('백업 파일 크기를 확인해 주세요.');

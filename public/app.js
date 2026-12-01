@@ -1,3 +1,4 @@
+import {syncRequest} from './sync.js';
 import {icons, types, newStore, dayKey, getDay, entries, total, gold, available, monthly} from './model.js';
 import {storedVault, persistVault, newSalt, parseVault, derive, seal, unseal, devicePassword} from './vault.js';
 
@@ -12,6 +13,7 @@ const shelfDate = new Intl.DateTimeFormat('ko-KR',{month:'long',day:'numeric',we
 const number = value => value.toLocaleString('ko-KR');
 const produce = icon => `/produce-${Math.max(0,icons.indexOf(icon))}.jpg`;
 let store, key, salt, raw, busy = false, toastTimer;
+let cloud = {enabled:false,signedIn:false}, revision = 0;
 let view = 'market', receiptDate = dayKey(), month = receiptDate.slice(0,7), renderedDay;
 
 function notify(message) {
@@ -32,10 +34,23 @@ function showEntry() {
   root.innerHTML = `<section class="entrance">
     <div class="entrance-copy"><p class="eyebrow">${dateLabel(dayKey())}</p>
     <h1>Day Mart<span>.</span></h1><p>오늘을 담는 가게</p>
-    ${button('unlock', storedVault() ? '오늘의 마트 입장' : '나의 마트 열기', '', 'button primary')}</div><div class="entrance-art" aria-hidden="true"><div class="entrance-orbit"></div><span class="entrance-spark spark-one">✦</span><span class="entrance-spark spark-two">✧</span><div class="bag"><div class="bag-items"><span><img src="/produce-1.jpg" alt=""></span><span><img src="/produce-2.jpg" alt=""></span><span><img src="/produce-0.jpg" alt=""></span></div></div></div>
+    ${cloud.enabled && !cloud.signedIn ? '<a class="button primary signin" href="/api/sync?action=login">Google로 로그인</a>' : button('unlock', storedVault() ? '오늘의 마트 입장' : '나의 마트 열기', '', 'button primary')}</div><div class="entrance-art" aria-hidden="true"><div class="entrance-orbit"></div><span class="entrance-spark spark-one">✦</span><span class="entrance-spark spark-two">✧</span><div class="bag"><div class="bag-items"><span><img src="/produce-1.jpg" alt=""></span><span><img src="/produce-2.jpg" alt=""></span><span><img src="/produce-0.jpg" alt=""></span></div></div></div>
   </section>`;
 }
 async function enter(password) {
+  if (cloud.enabled && cloud.signedIn) {
+    const remote = await syncRequest('records');
+    revision = remote.revision;
+    if (remote.records) {
+      store = remote.records;
+      view = 'market';
+      receiptDate = dayKey();
+      month = receiptDate.slice(0,7);
+      if (dialog.open) dialog.close();
+      render();
+      return;
+    }
+  }
   raw = storedVault();
   const vault = raw ? parseVault(raw) : null;
   salt = vault?.salt ?? newSalt();
@@ -54,6 +69,10 @@ async function enter(password) {
     raw = updated;
     key = deviceKey;
   }
+  if (cloud.enabled && cloud.signedIn && raw && !revision) {
+    const result = await syncRequest('records','PUT',{revision:0,records:store});
+    revision = result.revision;
+  }
   view = 'market';
   receiptDate = dayKey();
   month = receiptDate.slice(0,7);
@@ -64,6 +83,25 @@ async function enter(password) {
 async function change(update) {
   const next = structuredClone(store);
   update(next);
+  if (cloud.enabled && cloud.signedIn) {
+    try {
+      const result = await syncRequest('records','PUT',{revision,records:next});
+      revision = result.revision;
+    } catch (error) {
+      const remote = await syncRequest('records').catch(() => null);
+      if (remote?.records && remote.revision !== revision) {
+        revision = remote.revision;
+        store = remote.records;
+        if (dialog.open) dialog.close();
+        render();
+      }
+      throw error;
+    }
+    store = next;
+    if (dialog.open) dialog.close();
+    render();
+    return;
+  }
   const write = async () => {
     const sealed = await seal(next, key, salt);
     persistVault(sealed, raw);
@@ -84,12 +122,12 @@ function render() {
   document.body.classList.add('inside');
   renderedDay = dayKey();
   const allRows = Object.values(store.days).flatMap(entries);
-  header.innerHTML = `<span class="open"><i></i> OPEN</span><span class="wallet">◉ ${number(total(allRows))} G</span>${button('lock','잠그기','','button subtle')}`;
+  header.innerHTML = `<span class="open"><i></i> OPEN</span><span class="wallet">◉ ${number(total(allRows))} G</span>${cloud.signedIn ? button('logout','로그아웃','','button subtle') : button('lock','잠그기','','button subtle')}`;
   root.innerHTML = `<div class="layout"><nav aria-label="마트 메뉴" class="rail">
     <div class="shop-brand" aria-label="Day Mart">day<br>mart<span>.</span></div>
     ${nav.map(([id, icon, label]) => button('navigate',`<span aria-hidden="true">${icon}</span> ${label}`,
       `data-id="${id}" ${view === id ? 'aria-current="page"' : ''}`, 'nav-button')).join('')}
-    <div class="rail-bottom"><span class="rail-wallet">누적 ${number(total(allRows))}G</span>${button('lock','잠그기','','button subtle')}</div>
+    <div class="rail-bottom"><span class="rail-wallet">누적 ${number(total(allRows))}G</span>${cloud.signedIn ? button('logout','로그아웃','','button subtle') : button('lock','잠그기','','button subtle')}</div>
     </nav><div class="page">${({market, warehouse, journal, daily, monthlyPage, settings})[view === 'monthly' ? 'monthlyPage' : view]()}</div></div>`;
 }
 function productCard(product, day) {
@@ -178,7 +216,7 @@ function monthlyPage() {
 }
 function settings() {
   return heading('MARKET SETTINGS','설정') + `<div class="paper"><h2>기록 보존</h2>
-    <p>기록은 현재 브라우저와 이 주소에 저장돼요. 주소나 브라우저를 바꾸기 전에 백업을 내려받으세요.</p>
+    <p>${cloud.signedIn ? '이 Google 계정의 기록은 연결된 기기에서 동기화돼요.' : '기록은 현재 브라우저와 이 주소에 저장돼요. 주소나 브라우저를 바꾸기 전에 백업을 내려받으세요.'}</p>
     <div class="form-actions">${button('export','백업 내려받기','','button primary')}${button('import','백업에서 복원')}</div></div>`;
 }
 function productDialog(product = {}) {
@@ -225,6 +263,11 @@ const actions = {
   close: () => dialog.close(),
   unlock: () => enter(),
   lock,
+  logout: async () => {
+    await syncRequest('logout','POST');
+    cloud.signedIn = false;
+    lock();
+  },
   navigate: ({id}) => { view = id; render(); },
   checkout: () => { receiptDate = renderedDay; view = 'daily'; render(); },
   add: () => productDialog(),
@@ -257,7 +300,7 @@ const actions = {
   },
   print: () => window.print(),
   export: () => {
-    if (!raw) return notify('먼저 상품이나 저널을 저장해 주세요.');
+    if (!raw && !revision) return notify('먼저 상품이나 저널을 저장해 주세요.');
     const url = URL.createObjectURL(new Blob([JSON.stringify(store)],{type:'application/json'}));
     const link = document.createElement('a');
     link.href = url;
@@ -368,4 +411,17 @@ document.addEventListener('submit', async event => {
 setInterval(() => {
   if (store && !busy && !dialog.open && view === 'market' && renderedDay !== dayKey()) render();
 }, 15000);
-showEntry();
+async function initialize() {
+  const status = await syncRequest('status').catch(() => null);
+  if (status) cloud = status;
+  showEntry();
+  if (cloud.signedIn) {
+    try { await enter(); } catch (error) { notify(error.message); }
+  }
+  const result = new URLSearchParams(location.search).get('login');
+  if (result) {
+    history.replaceState(null,'',location.pathname);
+    notify(result === 'denied' ? '등록된 Google 계정으로 로그인해 주세요.' : 'Google 로그인에 실패했어요. 다시 시도해 주세요.');
+  }
+}
+initialize();

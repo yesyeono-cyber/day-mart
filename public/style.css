@@ -306,3 +306,4 @@ dialog::backdrop { background: #23242166; }
   }
   .entrance-art .bag { width: min(75%, 250px); }
 }
+.signin { display: inline-block; text-decoration: none; }

@@ -8,7 +8,14 @@ const sha = value => createHash('sha256').update(value).digest('base64url');
 const equal = (a,b) => typeof a === 'string' && typeof b === 'string' &&
   timingSafeEqual(Buffer.from(sha(a)),Buffer.from(sha(b)));
 const cookie = (name,value,age) => `__Host-daymart-${name}=${value}; Max-Age=${age}; Path=/; Secure; HttpOnly; SameSite=Lax`;
-const redirect = (res,url) => res.status(303).setHeader('Location',url).end();
+function redirect(res,url) {
+  res.setHeader('Location',url);
+  return res.status(303).end();
+}
+function loginFailure(res, reason) {
+  console.warn('DAY MART login:', reason);
+  return redirect(res,'/?login=' + reason);
+}
 const sign = (value,secret) => createHmac('sha256',secret).update(value).digest('base64url');
 const modelValid = value => value?.version === 1 && Array.isArray(value.products) &&
   value.days && typeof value.days === 'object' && !Array.isArray(value.days);
@@ -53,23 +60,27 @@ export default async function sync(req,res) {
     if (action === 'callback' && req.method === 'GET') {
       const [state,verifier] = (cookies['__Host-daymart-oauth'] || '').split('.');
       res.setHeader('Set-Cookie',cookie('oauth','',0));
-      if (!verifier || !equal(req.query.state,state) || typeof req.query.code !== 'string') {
-        return redirect(res,'/?login=failed');
-      }
+      if (req.query.error === 'access_denied') return loginFailure(res,'cancelled');
+      if (!verifier || !equal(req.query.state,state)) return loginFailure(res,'state');
+      if (typeof req.query.code !== 'string') return loginFailure(res,'code');
       const exchange = await fetch('https://oauth2.googleapis.com/token',{
         method:'POST',body:new URLSearchParams({client_id:GOOGLE_CLIENT_ID,client_secret:GOOGLE_CLIENT_SECRET,
           redirect_uri:callback,code:req.query.code,code_verifier:verifier,grant_type:'authorization_code'})
       });
-      if (!exchange.ok) return redirect(res,'/?login=failed');
+      if (!exchange.ok) {
+        const {error} = await exchange.json().catch(() => ({}));
+        return loginFailure(res,error === 'invalid_client' || error === 'unauthorized_client' ? 'client' :
+          error === 'invalid_grant' ? 'expired' : 'exchange');
+      }
       const {access_token} = await exchange.json();
       const identityResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo',{
         headers:{Authorization:'Bearer ' + access_token}
       });
-      if (!identityResponse.ok) return redirect(res,'/?login=failed');
+      if (!identityResponse.ok) return loginFailure(res,'identity');
       const identity = await identityResponse.json();
       if (!identity.email_verified || identity.email?.toLowerCase() !== owner ||
           !/^[a-zA-Z0-9_-]{1,128}$/.test(identity.sub || '')) {
-        return redirect(res,'/?login=denied');
+        return loginFailure(res,'denied');
       }
       const session = Buffer.from(JSON.stringify({sub:identity.sub,email:owner,exp:Date.now() + sessionAge*1000})).toString('base64url');
       res.setHeader('Set-Cookie',[cookie('oauth','',0),
@@ -112,6 +123,6 @@ export default async function sync(req,res) {
     if (!row) return res.status(409).json({});
     return res.json({revision:row.revision});
   } catch {
-    return action === 'callback' ? redirect(res,'/?login=failed') : res.status(502).json({});
+    return action === 'callback' ? loginFailure(res,'failed') : res.status(502).json({});
   }
 }

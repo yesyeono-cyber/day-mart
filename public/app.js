@@ -201,7 +201,7 @@ function journalForm(date) {
   const day = getDay(store,date);
   return `<form data-form="journal" data-date="${esc(date)}" class="journal-form">
     <div class="journal-question">
-      <div><p class="eyebrow">${date === renderedDay ? '오늘의 랜덤 질문' : '저널 질문'}</p>
+      <div><p class="eyebrow">${date === renderedDay ? '오늘의 질문' : '저널 질문'}</p>
       <p class="question-text" aria-live="polite">${esc(day.question || '무엇을 쓸지 고민된다면 질문을 뽑아보세요.')}</p></div>
       <input type="hidden" name="question" value="${esc(day.question)}">
       ${button('draw-question',day.question ? '다시 뽑기' : '질문 뽑기')}
@@ -226,7 +226,7 @@ function journal() {
   return `<section class="notebook">
     <div class="notebook-sheet">
       <header class="notebook-heading">
-        <div><h1>저널</h1><time datetime="${esc(receiptDate)}">${date}</time></div>
+        <div class="notebook-title"><time datetime="${esc(receiptDate)}">${date}</time><h1>저널</h1></div>
         ${dateControl()}
       </header>
       ${journalForm(receiptDate)}
